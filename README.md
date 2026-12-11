@@ -574,7 +574,7 @@ Fuse only emits events. It deliberately doesn't log, page, or export metrics its
 
 ```go
 func NotifySlackOnCircuitOpen(ctx context.Context, e fuse.CircuitBreakerOpened) error {
-	_, err := httpclient.JSON(map[string]string{
+	_, err := httpclient.RedactURL().JSON(map[string]string{
 		"text": fmt.Sprintf(
 			":rotating_light: Circuit breaker OPEN for *%s*: %.1f%% failure rate (%d/%d requests)",
 			e.Service, e.FailureRate, e.Failures, e.Attempts,
@@ -584,6 +584,8 @@ func NotifySlackOnCircuitOpen(ctx context.Context, e fuse.CircuitBreakerOpened) 
 	return err
 }
 ```
+
+A Slack webhook URL carries its secret in the path, so `RedactURL` keeps the path out of traces, logs and error messages.
 
 **Metrics** (Prometheus, StatsD, OpenTelemetry): listen for `CircuitBreakerOpened` and `CircuitBreakerClosed`, and set a `circuit_open` gauge to 1 or 0 for `e.Service` with whichever metrics client your app already uses.
 
@@ -695,7 +697,7 @@ The status page is available at `/fuse` (configurable via `FUSE_STATUS_PAGE_PREF
 
 ### Authorization
 
-By default, only the `local` environment may open the page, as with the PHP package's `viewFuse` gate. Set `StatusPage.Authorize` to decide yourself. It returns nil to allow the request, or an error to refuse it, such as the denial `auth.Authorize` returns for an [ability](https://github.com/laravel/go-framework/blob/v0.2.0/docs/authorization.md):
+By default, only the `local` environment may open the page, as with the PHP package's `viewFuse` gate. Set `StatusPage.Authorize` to decide yourself. It returns nil to allow the request, or an error to refuse it, such as the denial `auth.Authorize` returns for an [ability](https://github.com/laravel/go-framework/blob/v0.3.0/docs/authorization.md):
 
 ```go
 // policies/fuse.go
@@ -861,7 +863,7 @@ The circuit behaves the same: the same states, windows, thresholds, events, cach
 ## Requirements
 
 - Go 1.27.4+
-- Laravel Go (`go.laravel.com`) v0.2
+- Laravel Go (`go.laravel.com`) v0.3
 - Redis or the database cache store in production, so every worker shares the circuit's state and the probe lock
 
 ---
