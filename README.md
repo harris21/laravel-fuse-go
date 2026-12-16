@@ -697,7 +697,7 @@ The status page is available at `/fuse` (configurable via `FUSE_STATUS_PAGE_PREF
 
 ### Authorization
 
-By default, only the `local` environment may open the page, as with the PHP package's `viewFuse` gate. Set `StatusPage.Authorize` to decide yourself. It returns nil to allow the request, or an error to refuse it, such as the denial `auth.Authorize` returns for an [ability](https://github.com/laravel/go-framework/blob/v0.3.0/docs/authorization.md):
+By default, only the `local` environment may open the page, as with the PHP package's `viewFuse` gate. Set `StatusPage.Authorize` to decide yourself. It returns nil to allow the request, or an error to refuse it, such as the denial `auth.Authorize` returns for an [ability](https://github.com/laravel/go-framework/blob/v0.4.0/docs/authorization.md):
 
 ```go
 // policies/fuse.go
@@ -863,7 +863,7 @@ The circuit behaves the same: the same states, windows, thresholds, events, cach
 ## Requirements
 
 - Go 1.27.4+
-- Laravel Go (`go.laravel.com`) v0.3
+- Laravel Go (`go.laravel.com`) v0.4
 - Redis or the database cache store in production, so every worker shares the circuit's state and the probe lock
 
 ---
