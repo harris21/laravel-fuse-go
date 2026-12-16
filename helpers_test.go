@@ -3,6 +3,7 @@ package fuse_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -184,11 +185,18 @@ func must[T any](v T, err error) T {
 var errCacheDown = errors.New("the cache is down")
 
 // flakyStore is a memory store that fails every call while down, or only
-// increments while incrementsFail.
+// increments while incrementsFail. afterGet, when set, runs once after the
+// next read of a key with its suffix, to change the cache between two steps.
 type flakyStore struct {
 	*cache.MemoryStore
 	down           atomic.Bool
 	incrementsFail atomic.Bool
+	afterGet       atomic.Pointer[afterGet]
+}
+
+type afterGet struct {
+	suffix string
+	run    func()
 }
 
 func (s *flakyStore) err() error {
@@ -204,7 +212,12 @@ func (s *flakyStore) Get(ctx context.Context, key string) ([]byte, error) {
 		return nil, err
 	}
 
-	return s.MemoryStore.Get(ctx, key)
+	value, err := s.MemoryStore.Get(ctx, key)
+	if hook := s.afterGet.Load(); hook != nil && strings.HasSuffix(key, hook.suffix) && s.afterGet.CompareAndSwap(hook, nil) {
+		hook.run()
+	}
+
+	return value, err
 }
 
 func (s *flakyStore) Put(ctx context.Context, key string, value []byte, ttl time.Duration) error {

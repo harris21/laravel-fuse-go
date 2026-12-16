@@ -164,12 +164,12 @@ func (b *CircuitBreaker) IsOpen(ctx context.Context) (bool, error) {
 		return false, err
 	}
 
-	openedAt, ok, err := cache.Get[int64](ctx, b.Key("opened_at"))
+	expired, err := b.timedOut(ctx, state)
 	if err != nil {
 		return false, err
 	}
 
-	if ok && now(ctx)-openedAt >= int64(b.timeout/time.Second) {
+	if expired {
 		if _, err := b.transitionTo(ctx, HalfOpen, trip{}); err != nil {
 			return false, err
 		}
@@ -180,6 +180,18 @@ func (b *CircuitBreaker) IsOpen(ctx context.Context) (bool, error) {
 	}
 
 	return true, nil
+}
+
+// timedOut reports whether a circuit in state is open and has been for its
+// timeout.
+func (b *CircuitBreaker) timedOut(ctx context.Context, state CircuitState) (bool, error) {
+	if state != Open {
+		return false, nil
+	}
+
+	openedAt, ok, err := cache.Get[int64](ctx, b.Key("opened_at"))
+
+	return ok && now(ctx)-openedAt >= int64(b.timeout/time.Second), err
 }
 
 // IsHalfOpen reports whether the circuit is half-open.
@@ -378,6 +390,15 @@ func (b *CircuitBreaker) transitionTo(ctx context.Context, state CircuitState, t
 		current, err := b.State(ctx)
 		if err != nil || current == state {
 			return err
+		}
+
+		// A failed probe may have reopened the circuit since the caller saw
+		// its timeout pass, so check the timeout again under the lock.
+		if state == HalfOpen {
+			expired, err := b.timedOut(ctx, current)
+			if err != nil || !expired {
+				return err
+			}
 		}
 
 		if current == Closed && state == Open {

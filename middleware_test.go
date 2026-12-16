@@ -157,6 +157,31 @@ func TestOnlyOneJobProbesAHalfOpenCircuit(t *testing.T) {
 	}
 }
 
+func TestAJobThatTakesTheProbeLockAfterTheCircuitReopenedDoesNotProbe(t *testing.T) {
+	for name, strategy := range map[string]fuse.RecoveryStrategy{"SingleProbe": fuse.SingleProbe{}, "OldestJobProbe": fuse.OldestJobProbe{}} {
+		t.Run(name, func(t *testing.T) {
+			app := newApp(t, withServices(map[string]fuse.Service{"stripe": {RecoveryStrategy: strategy}}), onQueue)
+			breaker := app.forceHalfOpen(t, "stripe")
+			job := fuse.HeldJob{ID: "01a27fc5-0287-7259-a5f9-99feaca36f52", DispatchedAt: time.UnixMilli(1)}
+			must(breaker.ForceOpen(app.Context()))
+
+			var allowed bool
+			if aware, ok := strategy.(fuse.JobAwareRecoveryStrategy); ok {
+				allowed = must(aware.AllowsAttemptFor(app.Context(), breaker, job))
+			} else {
+				allowed = must(strategy.AllowsAttempt(app.Context(), breaker))
+			}
+
+			if allowed {
+				t.Error("the job was allowed to probe an open circuit")
+			}
+			if locked := must(cache.Lock(breaker.Key("probe"), time.Second).IsLocked(app.Context())); locked {
+				t.Error("the probe lock is still held")
+			}
+		})
+	}
+}
+
 func TestAProbeFailureTheClassifierIgnoresKeepsTheCircuitHalfOpenAndFreesTheProbe(t *testing.T) {
 	app := newApp(t, withServices(map[string]fuse.Service{"stripe": {FailureClassifier: ignoreAll{}}}), onQueue)
 	breaker := app.forceHalfOpen(t, "stripe")

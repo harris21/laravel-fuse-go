@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json/v2"
+	"errors"
 	"strings"
 	"time"
 
@@ -92,9 +93,22 @@ func heldJob(ctx context.Context, attempt *queue.Attempt) HeldJob {
 // when several workers run.
 type SingleProbe struct{}
 
-// AllowsAttempt takes the probe lock, and reports whether it got it.
+// AllowsAttempt takes the probe lock, and reports whether it got it while the
+// circuit is still half-open. A failed probe reopens the circuit before it
+// frees the lock, so a job that checked the state earlier and takes the lock
+// afterwards gives it back instead of calling a service that is down.
 func (SingleProbe) AllowsAttempt(ctx context.Context, breaker *CircuitBreaker) (bool, error) {
-	return cache.Lock(breaker.Key("probe"), breaker.ProbeLockTTL()).Acquire(ctx)
+	acquired, err := cache.Lock(breaker.Key("probe"), breaker.ProbeLockTTL()).Acquire(ctx)
+	if err != nil || !acquired {
+		return false, err
+	}
+
+	halfOpen, err := breaker.IsHalfOpen(ctx)
+	if err == nil && halfOpen {
+		return true, nil
+	}
+
+	return false, errors.Join(err, cache.ForceReleaseLock(ctx, breaker.Key("probe")))
 }
 
 // RecordSuccess frees the probe lock and closes the circuit.

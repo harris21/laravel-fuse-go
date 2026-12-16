@@ -466,7 +466,7 @@ Then set it on the service:
 "stripe": {RecoveryStrategy: RampUp{}},
 ```
 
-Use `breaker.Key("your-suffix")` to namespace any cache keys your strategy needs. A strategy that also implements `JobAwareRecoveryStrategy` sees which job is asking (`ObserveHeldJob`, `AllowsAttemptFor`, `Candidate`, and `ForgetCandidate`); `OldestJobProbe` uses them.
+Use `breaker.Key("your-suffix")` to namespace any cache keys your strategy needs. If your strategy takes a lock in `AllowsAttempt`, check `breaker.IsHalfOpen` after taking it, as `SingleProbe` does: a probe that fails reopens the circuit before it frees its lock. A strategy that also implements `JobAwareRecoveryStrategy` sees which job is asking (`ObserveHeldJob`, `AllowsAttemptFor`, `Candidate`, and `ForgetCandidate`); `OldestJobProbe` uses them.
 
 ### Where does the probe job go?
 
@@ -856,6 +856,7 @@ The circuit behaves the same: the same states, windows, thresholds, events, cach
 - **Peak hours** read the clock in the server's location, usually UTC, unless `FUSE_TIMEZONE` is set, because Laravel Go has no application timezone setting.
 - **A job that releases or deletes itself** by returning `queue.Release` or `queue.Delete` counts as a success, not a failure. Laravel Go returns these as errors, where PHP's `release()` returns normally.
 - **A panicking job** counts as a failure, and the panic continues to the worker.
+- **Only one probe runs per half-open period**, even when several workers race. A job that takes the probe lock after a failed probe reopened the circuit gives the lock back, and a circuit only turns half-open if its timeout has still passed under the transition lock. Without these checks, a second job could call the service right after a failed probe reopened the circuit.
 - **`fuse:status`** lists services sorted by name, since Go maps have no order.
 
 ---

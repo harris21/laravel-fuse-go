@@ -293,3 +293,20 @@ func TestAWorkerThatLosesTheTransitionLockLeavesTheCircuitOpen(t *testing.T) {
 		t.Errorf("IsOpen is %v (%v), want true while another worker transitions", open, err)
 	}
 }
+
+func TestACircuitReopenedAfterItsTimeoutWasReadStaysOpen(t *testing.T) {
+	app := newApp(t, nil)
+	breaker := app.breaker("stripe")
+	must(breaker.ForceOpen(app.Context()))
+	app.Travel(breaker.Timeout() + time.Second)
+	app.store.afterGet.Store(&afterGet{suffix: ":opened_at", run: func() {
+		app.put(t, breaker.Key("opened_at"), app.Now().Unix())
+	}})
+
+	if open := must(breaker.IsOpen(app.Context())); !open {
+		t.Error("IsOpen reported false for a circuit that a failed probe just reopened")
+	}
+	if state := app.state(t, "stripe"); state != fuse.Open {
+		t.Errorf("the circuit is %s, want open", state)
+	}
+}
