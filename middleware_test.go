@@ -157,6 +157,21 @@ func TestOnlyOneJobProbesAHalfOpenCircuit(t *testing.T) {
 	}
 }
 
+func TestAJobDoesNotRunWhenAFailedProbeReopensTheCircuitWhileItIsAdmitted(t *testing.T) {
+	app := newApp(t, nil, onQueue)
+	breaker := app.forceHalfOpen(t, "stripe")
+	app.store.afterGet.Store(&afterGet{suffix: ":state", run: func() {
+		must(breaker.ForceOpen(app.Context()))
+	}})
+	before := runs.Load()
+
+	app.Attempt(chargeJob{}).AssertReleasedAfter(10 * time.Second)
+
+	if runs.Load() != before {
+		t.Error("the job ran against a circuit that a failed probe had just reopened")
+	}
+}
+
 func TestAJobThatTakesTheProbeLockAfterTheCircuitReopenedDoesNotProbe(t *testing.T) {
 	for name, strategy := range map[string]fuse.RecoveryStrategy{"SingleProbe": fuse.SingleProbe{}, "OldestJobProbe": fuse.OldestJobProbe{}} {
 		t.Run(name, func(t *testing.T) {

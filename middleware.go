@@ -102,17 +102,25 @@ func admit(ctx context.Context, breaker *CircuitBreaker, job HeldJob) (admission
 	if err != nil {
 		return hold, err
 	}
-	if open {
+
+	// A failed probe on another worker can reopen the circuit after IsOpen
+	// returns, so only a circuit that still reads closed lets the job run.
+	state := Open
+	if !open {
+		if state, err = breaker.State(ctx); err != nil {
+			return hold, err
+		}
+	}
+
+	switch state {
+	case Closed:
+		return run, nil
+	case Open:
 		if isAware {
 			return hold, aware.ObserveHeldJob(ctx, breaker, job)
 		}
 
 		return hold, nil
-	}
-
-	halfOpen, err := breaker.IsHalfOpen(ctx)
-	if err != nil || !halfOpen {
-		return run, err
 	}
 
 	allowed := false
